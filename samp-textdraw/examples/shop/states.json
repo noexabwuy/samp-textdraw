@@ -1,0 +1,11 @@
+{
+  "ready": {},
+  "full": {
+    "ShopP[playerid][0]": {"text": "25 CR    BAG 3/3"},
+    "ShopP[playerid][1]": {"text": "BAG FULL"}
+  },
+  "low": {
+    "ShopP[playerid][0]": {"text": "0 CR    BAG 0/3"},
+    "ShopP[playerid][1]": {"text": "NOT ENOUGH CREDITS"}
+  }
+}

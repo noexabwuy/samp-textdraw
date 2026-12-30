@@ -1,120 +1,56 @@
 ---
 name: samp-textdraw
-description: >
-  Design, validate, preview, and compile unique SA:MP 0.3.7-R5 and open.mp TextDraw UI systems
-  (menus, HUDs, inventories, speedometers, shops, minigames, logos, mobile apps) with Cyrillic
-  (SanLtd/rustext), all 450 vanilla TXD sprites, and UV-textured 3D Preview Models.
-  Use when the user asks to create, redesign, fix, or convert a TextDraw, текстдрав, HUD,
-  server logo, in-game menu, inventory, player, or Pawn .inc UI for SA:MP or open.mp.
-  Do not use for CEF/HTML/React web overlays, standard ShowPlayerDialog dialogs, or 3DTextLabels.
-license: MIT
-compatibility: Python 3.10+, Pillow, NumPy; optional pawncc 3.10+ for Pawn verification.
+description: Design, generate, render and integrate Pawn TextDraws and PlayerTextDraws for open.mp by default, with optional legacy SA-MP support. Use for HUDs, menus, shops, inventories, screenshot matching, SanLtd Cyrillic, scaling, clicks and TD limits. Russian search terms include текстдравы, текстдроу, интерфейсы SA-MP and кириллица SanLtd. Exclude CEF and web interfaces unless they involve a TextDraw conversion.
 ---
 
-# SA:MP 0.3.7-R5 / open.mp TextDraw Skill
+# open.mp and SA-MP TextDraws
 
-> All CLI paths below use `<skill_dir>` (the directory containing this `SKILL.md`). Never hardcode host paths or commit `<skill_dir>/cache/`.
+Match the requested deliverable. For reviews, lead with measured defects. For planning, leave the code unchanged. For implementations, treat Pawn as the source of truth and render the exact files the developer will receive.
 
-## Prerequisites
-- Install Python dependencies once: `pip install -r <skill_dir>/requirements.txt`
-- Optional: `pawncc` on `PATH` (pass `--include <a_samp_dir>` for real `a_samp.inc` / `open.mp.inc`; otherwise `runtime/stubs/a_samp.inc` is used and reported).
+## Operating assumptions
 
-## Context-Saving & Engine Rules (Follow Strictly)
-- **No subagents for a single screen.** Use subagents only when building multiple independent screens in parallel.
-- **Progressive disclosure:** Read the 3 rulebooks on demand — [references/object-choice.md](references/object-choice.md) (model vs sprite vs primitives), [references/shapes.md](references/shapes.md) (squares, circles, ellipses, semicircles, stripes, positioning), [references/layers.md](references/layers.md) (Z-order, `global` vs `player`, HUD vs modal) — plus [references/components.md](references/components.md) when authoring JSON, [references/composition.md](references/composition.md) when choosing a style, and [references/engine-r5.md](references/engine-r5.md) **only** when debugging an unfamiliar engine/R5 error.
-- **Never read generated `.gen.inc` files or `scripts/*.py`** when authoring screens — treat `td.py` as a black-box CLI (`td.py <cmd> -h`, `--json`, `--verbose`), and rely on `td.py build --pawncc` to verify Pawn output.
-- **Edit JSON in-place (`edit_file`)** — never rewrite the entire file for small tweaks.
-- **Prefer relative layout over manual coordinates:** Use `vstack`/`hstack`/`grid`, `group` (`scale`), `{"in": "<parent>", "align": "center", "valign": "middle"}`, `{"below": "<id>", "gap": "$sm"}`, `{"align_left": "<id>"}`, `"fit": "shrink"`, `text_run`, and detail components (`badge`, `pips`, `rivets`, `corner_brackets`, 3-layer `progress_bar`).
-- **Explicit exceptions only:** Intentional overlaps MUST use pair-wise `{"with": "<id>", "max": 0.15}` (or a list of pairs) — blanket `allow_overlap: true` is forbidden. Intentional upside-down models (`|rx|>90` or `|ry|>90`) require `"allow_flip": true` + `"note"`.
-- **Hard engine guardrails:**
-  - Lines/frames thinner than `6u` MUST use `divider` (`LD_SPAC:white`), never `UseBox` (fixed `±4px` padding drifts across 720p/1080p).
-  - Never use semi-transparent colors (`alpha < 0xFF`) on `rounded_panel`, `capsule`, or `badge` (overlapping Font 4 pieces create visible alpha seams).
-  - Never make a transparent (`alpha < 32`) Font 4 sprite `selectable: 1` unless you want `hover_color` to turn it opaque on hover. For clickable text over `capsule`/`rounded_panel`, use `button` with `color: "#...00"` (makes only the label selectable with `alignment=1`, clean text-only hover).
-  - Never combine `outline > 0` and `shadow > 0` on the same text (mutually exclusive in GTA:SA). Never use empty strings `""` or `~`-tags after byte 255 (client crash). Keep Font 4 sprites ≤ `100` per screen and `Font 5` models ≥ `16px` from `256×256` RT edges (`[CLIP]` check).
-  - Respect real SA:MP Z-order: `global` (`0..2047`) always draws below `player` (`2048..2303`), and `CFont` text (`Font 0..3`) always flushes above all `Font 4/5` sprites/models (`gta:0x53EBB1`) — never place a `Font 4` divider over text (use another `text` element instead).
-  - Keep small text near `1:4` (`letter_x : letter_y`, e.g. `0.25 : 1.0`). Put static shapes/tracks in `global`, dynamic values/fills in `player`.
-- **Minimal images:** `td.py build` skips rendering while errors exist. When `OK`, open **only ONE image**: `*_sheet.png` (`720p Night | 720p Day | 1080p Night`, plus optional `--ref`). After small edits, open `*_diff.png` if generated.
+- Default to **open.mp** and `#include <open.mp>` for new Pawn code. Use the [API guide](references/api.md) for native signatures, formatting, per-viewer text and callback tags. Use legacy SA-MP only on request or in a confirmed legacy target. Preserve an existing project's toolchain and flag ambiguous wrappers. Do not mask warnings with compatibility defines.
+- Keep the client conventional. Use one layout on the 640×448 grid for all viewers, with no assumed resolution, language or aspect ratio. Target SanLtd for Russian text. Do not require client scripts, custom TXDs, CEF or plugins unless the user requests them.
+- Render offline with the TextDrawLab CLI using local stock SA-MP 0.3.7 R5-1 assets. Keep the game and launcher closed. Use a separate local test server for runtime checks. The reference setup uses GTA SA 1.0 US. Qualify accuracy claims for other clients.
+- Prioritize working actions and correct data, then recognizable composition and typography, then consistency across displays, then TD savings. Simplify the design when detail exceeds the budget.
 
-## Choosing How to Draw an Object (Stop at First Match)
-1. **Text or simple shape** (panel, line, badge) → `text` / `panel` / `divider` / `badge`.
-2. **Flat icon** (arrow, heart, cross, money) present in `td.py sprites --search` → `sprite` (Font 4).
-3. **Real 3D object** (vehicle, skin, weapon, food, inventory item) present in `td.py models --search` (supports RU & EN) → `model` (Font 5).
-4. **Logo, emblem, brand mark, or custom icon** absent from both sprites and models → assemble from primitives inside a `group` (`"kind": "emblem"` / `"icon"`).
-5. **Primitives > 12 elements** or silhouette unrecognizable at 720p → simplify the idea and state it honestly rather than piling on micro-details.
+## Workflow
 
-- **Do NOT use a model if:** unrecognizable at 720p (`< 24u`), exact brand color / flat style is required, or no close model exists ("roughly similar" is worse than a clean flat icon).
-- **Always:** shop/inventory items, vehicles, and skins → **model only**; UI controls (close, back, plus) → **never a model**; keep every row/column uniform (all models or all flat sprites, never mixed); count Font 4 + Font 5 against the shared `200`-slot budget; if torn between two options, render both on one sheet and pick by 1:1 720p legibility; in your final report, write **one line per object** stating what you chose and why.
-- See [references/object-choice.md](references/object-choice.md) for Good/Bad visual examples and calibration notes.
+1. **Inspect the project.** If the user supplies a gamemode, read its instructions, run `scripts/analyze_project.py` as described in [budgets](references/budgets.md) and inspect one or two recent, comparable systems still in use. Trace clicks, string encoding, and the paths that open and close each screen. Preserve the project's encoding. Keep private settings and logs out of the response.
+2. **Define the screen.** Identify the main action, data sources, updates, states, adjacent HUDs and delivery format. Ask together about any unresolved decisions that materially affect the product. Make routine artistic choices independently. Briefly describe the design and proceed unless the user requested approval.
+3. **Plan the composition.** Use the [design guide](references/design.md) to choose the focal point, secondary elements, sizes and spacing. For screenshots, measure proportions within the usable area. Identify the features that must match and any engine limitations. Review [scaling](references/rendering.md) and [typography](references/typography.md). Consult [sprites](references/sprites.md) and [models](references/models.md) as needed.
+4. **Assign responsibilities.** Choose who owns each group, who sees it, when it updates and how it responds to clicks. Use [architecture](references/architecture.md), [dynamic state](references/dynamic-state.md) and [interaction](references/interaction.md). Decide whether a closed screen retains its IDs or frees them. Reuse shared static layers across players where appropriate.
+5. **Write Pawn.** Use arrays with named indices and functions that follow project conventions. Separate creation, updates and business logic. Make each component easy to trace to its code and state. For static SanLtd strings, write Cyrillic in the working source and convert once with `--bake-pawn`. Convert dynamic strings as the project formats them. Keep the gamemode independent of a custom runtime. See the [shop example](examples/shop/shop.pwn) and its [UI module](examples/shop/shop_ui.inc).
+6. **Check the rendered result.** Render both the working source and the final file. For loops, server data or dynamic arguments, [capture reproducible states](references/dynamic-state.md) with the actual parameters. Investigate skipped calls. Inspect the full PNG and zoom in on likely defects. Compare measurements against the reference. Fix the source and repeat until the defects are resolved or a specific limitation is confirmed.
+7. **Check the budget with the existing HUD.** Use [the budget tool](references/budgets.md#account-for-overlaps-and-transitions) for the open screen, transitions and closed state. Count every allocated global TD and the active player's PTDs, including hidden ones. Count visible sprites and model previews separately. Include HUD and other modules once, as reports or background counts. Report the new screen's usage and flag unknown background counts when working standalone.
+8. **Run the [verification matrix](references/verification.md).** Test the same coordinates across resolutions, boundary states and click targets. Check hover, readability, cancellation and two independent players. For a screen that allocates TDs on open, exercise [partial allocation and reopening](references/budgets.md#test-allocation-failure-and-reopening). Verify that it stays closed after failure, keeps the HUD intact, frees its partial allocation and opens when there is room again. Distinguish static analysis from a live server test.
+9. **Compile and verify the requested integration.** Follow the [integration guide](references/integration.md), edit the relevant gamemode files, connect existing events and build the entry point with the project compiler. Require zero errors and zero warnings for generated code. Verify both exported scopes when producing a reusable template. For standalone work, deliver an include, a usage example and notes on data and events. Leave the user's project untouched when they requested a separate file.
 
-## References (Tier 3 — Load On Demand)
-| File | Read When |
-| --- | --- |
-| [references/object-choice.md](references/object-choice.md) | Deciding between 3D models, sprites, text, or primitive groups; Good/Bad visual examples |
-| [references/shapes.md](references/shapes.md) | Drawing squares, circles, ellipses, semicircles, stripes, or positioning relative layouts |
-| [references/layers.md](references/layers.md) | Organizing `global` vs `player` scopes, Z-order, overlays on text, or `layer: "hud"` |
-| [references/components.md](references/components.md) | Looking up component parameters, semantic tokens, Pawn APIs, or quick JSON recipes |
-| [references/composition.md](references/composition.md) | Picking a skeleton, silhouette, color theme, or diversity plan |
-| [references/engine-r5.md](references/engine-r5.md) | Debugging an unfamiliar SA:MP 0.3.7-R5 / GTA:SA engine formula or crash limit |
+Compile each generated entry with its real SDK when available. Resolve tag mismatches, deprecated aliases, unused declarations and callback signatures. Record untested combinations if the matching compiler or headers are unavailable. For viewer overrides, test two viewers and an unaffected third viewer with --pawn-mode replay. See [API profiles](references/api.md).
 
-## Server Project Layout
-```text
-ui/
-├── theme.json            # Optional semantic token overrides
-├── history.json          # 4-trait anti-repetition passports
-├── screens/<name>.json   # Declarative blueprint
-├── gen/<name>.gen.inc    # Auto-generated Pawn include (auto-routed by td.py build)
-├── preview/<name>_*.png  # Rendered sheets (auto-routed by td.py build)
-└── logic/<name>.inc      # Server business logic
+## Tools
+
+Run the [layout diagnostics](references/verification.md#check-contrast-and-box-drift) on the same state at multiple resolutions. Use `--export-pawn mixed` to preserve each layer's allocation pool when generating an include.
+
+Asset lookup is optional. Start with text, boxes and sprites for ordinary UI controls. Use the project's model ID for a vehicle, skin or item preview when available. The [asset reference](references/assets.md) covers finding an unknown ID or comparing model angles.
+
+Use paths relative to the skill directory or pass absolute script paths when working from a gamemode. The launcher installs the pinned CLI in the user cache on first use. If Python 3.10+ is missing, run the [PowerShell installer](references/installation.md) and use its returned Python interpreter for these commands.
+
+Check the font profile, then render the English Pawn shop and its [Russian preview state](examples/shop/russian.json). The latter replaces only the six labels for a localization check.
+
+```powershell
+python -B scripts/lab.py --locate
+python -B scripts/lab.py --font-profile sanltd --fonts
+python -B scripts/lab.py examples/shop/shop_ui.inc --font-profile sanltd --size 1280x720 -o review/shop.png
+python -B scripts/make_states.py review/shop.report.json examples/shop/russian.json --out review/states
+python -B scripts/render_matrix.py review/states/russian.json --font-profile sanltd --targets examples/shop/targets.json --out review/matrix
+python -B scripts/analyze_budget.py review/shop.report.json
 ```
-Include `<skill_dir>/runtime/td_ui.inc` once in the gamemode (ESC, `OnPlayerDisconnect`, active modal tracking; HUDs with `layer: "hud"` or no selectable elements are auto-isolated).
 
-## 4-Step Workflow
-1. **Design Brief (3–4 lines) & Starter (`td.py new`):** Before editing JSON, state in 3–4 lines: **skeleton**, **focal element**, **silhouette + palette**, and **spacing rhythm**. Generate a valid starter JSON:
-   ```powershell
-   python <skill_dir>/scripts/td.py new --skeleton <skel> --theme <theme> --history ui/history.json --record -o ui/screens/<name>.json
-   ```
-2. **Models & Sprites (Cache-First):**
-   - Search 3D models (`models_index.json` with RU+EN tags + 10,303-model catalog; prints bounds and recommends `rot` along the thinnest axis):
-     ```powershell
-     python <skill_dir>/scripts/td.py models --search "<ru_or_en_query>" [--kind v|s|o]
-     python <skill_dir>/scripts/td.py models <id> --fetch
-     python <skill_dir>/scripts/td.py models --angles <id>
-     ```
-   - Save a confirmed angle (`preview_only` or `in_game`):
-     ```powershell
-     python <skill_dir>/scripts/td.py models <id> --save-rot rx,ry,rz --zoom 1.0 --verified preview_only
-     ```
-   - Search the 450-sprite open.mp catalog and inspect a visual contact sheet:
-     ```powershell
-     python <skill_dir>/scripts/td.py sprites --search "<query>" [--txd LD_BEAT] --sheet
-     ```
-3. **One-Shot Build & Visual Critique (`td.py build`):**
-   ```powershell
-   python <skill_dir>/scripts/td.py build ui/screens/<name>.json --pawncc [--include <a_samp_dir>] [--annotate] [--no-render] [--json] [--verbose] [--offline]
-   ```
-   - If `ERR`: fix the exact component & delta printed by the validator, then re-run.
-   - If `OK`: open `*_sheet.png` (or `*_diff.png`) via `read_file` and run the **Visual Critic Checklist** below. On dense screens (20+ elements), use `--annotate` for a Set-of-Marks ID map (`*_annotated.png`). For tight spacing or hover contrast checks:
-     ```powershell
-     python <skill_dir>/scripts/td.py inspect ui/screens/<name>.json --all
-     python <skill_dir>/scripts/td.py inspect ui/screens/<name>.json --id <btn_id> --hover
-     ```
-4. **Honest Report:** Report TD/slot counts, warnings, `pawncc` result (real `a_samp.inc` vs stubs), **one line per object** explaining what representation was chosen and why, and what still needs in-game verification (`preview_only` model angles, rotated objects with non-zero `CColModel` center offset, custom `fonts.dat`).
+The budget command returns `unknown` (exit 3) until you provide background usage. For this isolated demo only, append `--background 0 0 0 0`.
 
-### Visual Critic Checklist (Anti Self-Validation Bias)
-Do NOT say "looks good". After opening `*_sheet.png`, grade all 5 items explicitly as `PASS` or `FIX (<id>: <exact change>)`:
-1. **Focus @ 720p:** Primary focal element is unmistakable and all labels are legible at 1:1 on `720p`.
-2. **Spacing & Air:** Margins/gaps follow `$xs..$xl` with no cramped edges or unintended overlaps.
-3. **Hover Readability:** Button `text_color` stays legible against `hover_color` (verify with `inspect --hover`).
-4. **1080p Seams:** `rounded_panel`/`capsule`/`badge` have zero seams or `UseBox` drift on the `1080p Night` tile.
-5. **3D / Sprite Fit:** Font 5 models and Font 4 sprites match the intended angle, framing, and aspect.
+Set `TDLAB_EXE` to select an executable, `TDLAB_GAME` or `--game` to select the game directory, and `TDLAB_SANLTD` to select a separate font profile. For repeated edits, use `--stdio` with JSON Lines. Write graphics to files and keep stdout for structured data. Generate variants with `scripts/make_states.py` and the [shop state data](examples/shop/states.json). Run `python -B evals/smoke.py --out review/checks` for the [installation checks](references/verification.md).
 
-## Working From a Reference Image (`--ref`)
-1. **Decompose first:** List visual masses, relative positions/sizes, layer order, and SA:MP engine limitations + approximations.
-2. **Build coarse-to-fine:** Large masses → silhouettes (stepped strips, clustered `LD_BEAT:chit`, offset 3D text + black outline) → fine details.
-3. **Compare side-by-side:** Pass `--ref <image>` to `td.py build`. Fix the top 5 visible differences per round, **max 3 rounds**, then honestly list remaining engine-limited differences.
+## Handoff
 
-## Troubleshooting
-- **Offline / no network:** Pass `--offline` to `td.py build`, `models`, or `sprites` to render strictly from `<skill_dir>/cache/`.
-- **Stale 404 cache:** Run `td.py models --clear-failed` or `td.py sprites --clear-failed` to retry previously failed downloads.
-- **`pawncc` not found:** `td.py build --pawncc` reports `skipped`; never claim Pawn compilation passed without `pawncc` running.
-- **Run full regression suite:** `python <skill_dir>/evals/run_tests.py --require-pawncc [--include <a_samp_dir>]`.
+Show the primary frame and link to the source files. Summarize the tested scenarios, global and per-player TD counts, texture slots, lowest click coverage and precision, compilation status and limitations. State assumptions about other HUDs, localization and models. Claim pixel accuracy only after comparing against a reference frame with the same profile. For analysis or planning alone, keep the response focused on the findings or plan.

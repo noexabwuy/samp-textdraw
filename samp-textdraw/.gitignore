@@ -1,8 +1,5 @@
-cache/
+paths.local.json
 __pycache__/
 *.pyc
-*.amx
-evals/*_sheet.png
-evals/*_diff.png
-evals/*.gen.inc
-.DS_Store
+/assets/TextDrawLab-win64.zip
+/review/

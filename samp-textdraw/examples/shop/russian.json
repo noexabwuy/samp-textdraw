@@ -1,0 +1,10 @@
+{
+  "russian": {
+    "ShopG[2]": {"text": "МАГАЗИН"},
+    "ShopG[3]": {"text": "Минеральная вода"},
+    "ShopG[4]": {"text": "ESC - ЗАКРЫТЬ"},
+    "ShopP[playerid][0]": {"text": "100 КР    СУМКА 0/3"},
+    "ShopP[playerid][1]": {"text": "ГОТОВО"},
+    "ShopP[playerid][3]": {"text": "КУПИТЬ ЗА 25 КР"}
+  }
+}

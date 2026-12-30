@@ -1,0 +1,4 @@
+interface:
+  display_name: "open.mp TextDraw"
+  short_description: "Build and render open.mp and SA-MP TextDraws in Pawn"
+  default_prompt: "Use $samp-textdraw to build an open.mp TextDraw interface in Pawn and verify it with TextDrawLab."
